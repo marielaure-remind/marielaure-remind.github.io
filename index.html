@@ -473,6 +473,11 @@
     tennoji:     { name: "マリーロール天王寺店",   lineId: "@309uzlkj", weekday: ["12:30", "21:00"], holiday: ["10:00", "19:00"] }
   };
 
+  // 特別な営業時間の日（店舗ごと）。2026-12-02 本人の依頼：今年の12月30日は淀屋橋本店・天王寺店が10:00〜19:00（梅田店はいつもどおり）
+  var SPECIAL_HOURS = {
+    "2026-12-30": { yodoyabashi: ["10:00", "19:00"], tennoji: ["10:00", "19:00"] }
+  };
+
   // 配布元の公式LINEに合わせて「サロンのLINEに伝える」の送り先だけを切り替える
   // 例: ?store=yodoyabashi&line=marielaure → 画面は淀屋橋のまま、送り先はMarieLaure（@498xgmzs・2026-09-04本人支給）
   var LINE_OVERRIDES = { marielaure: "@498xgmzs" };
@@ -537,7 +542,8 @@
     if (!dateVal) return;
 
     var d = parseYmd(dateVal);
-    var hours = STORES[selectedStore()][isHolidayOrWeekend(d) ? "holiday" : "weekday"];
+    var special = (SPECIAL_HOURS[dateVal] || {})[selectedStore()];
+    var hours = special || STORES[selectedStore()][isHolidayOrWeekend(d) ? "holiday" : "weekday"];
     var open = hours[0].split(":"), close = hours[1].split(":");
     var t = new Date(d); t.setHours(+open[0], +open[1], 0, 0);
     var last = new Date(d); last.setHours(+close[0], +close[1], 0, 0);
