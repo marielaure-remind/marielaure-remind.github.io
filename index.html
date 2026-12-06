@@ -107,7 +107,7 @@
     outline-offset: 2px;
   }
 
-  input[type="date"], input[type="datetime-local"], select {
+  input[type="date"], input[type="datetime-local"], input[type="text"], select {
     font-family: var(--sans);
     font-size: 1rem;
     color: var(--ink);
@@ -120,7 +120,7 @@
     appearance: none;
     -webkit-appearance: none;
   }
-  input[type="date"]:focus-visible, input[type="datetime-local"]:focus-visible, select:focus-visible {
+  input[type="date"]:focus-visible, input[type="datetime-local"]:focus-visible, input[type="text"]:focus-visible, select:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 1px;
     border-color: var(--accent);
@@ -174,6 +174,8 @@
     outline-offset: 2px;
   }
   .hint { font-size: 0.78rem; color: var(--ink-soft); }
+  .name-note { font-size: 0.82rem; color: #b0306a; margin: 0 0 4px; }
+  .name-warn { font-size: 0.82rem; color: #c00; font-weight: bold; margin: 4px 0 0; }
   .custom-shell { display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.15rem; }
   .custom-row { display: flex; gap: 0.4rem; }
   .custom-row input[type="date"] { flex: 1.3; }
@@ -337,6 +339,14 @@
     </div>
 
     <div class="field">
+      <label class="field-label" for="in-name">お名前（カタカナ）</label>
+      <p class="name-note">※ お名前は<b>カタカナ</b>で入れてください</p>
+      <input type="text" id="in-name" placeholder="例）マリー ハナコ" autocomplete="off" maxlength="30">
+      <p class="name-warn" id="name-warn" hidden>カタカナで入れてください（例：マリー ハナコ）</p>
+      <p class="hint" id="name-hint">一度入れると、このスマホでは次から自動で入ります</p>
+    </div>
+
+    <div class="field">
       <label class="field-label" for="in-date" id="label-date">ご予約日</label>
       <input type="date" id="in-date">
     </div>
@@ -451,6 +461,7 @@
       </div>
       <a class="btn btn-line" id="btn-line" target="_blank" rel="noopener">サロンのLINEに伝える</a>
       <p class="btn-note" id="line-btn-note">選んだ店舗の公式LINEが開いて、日時とメニューの入った文面が自動で入ります。<br>最後に、LINEの送信ボタンだけ押してください。</p>
+      <p class="btn-note">このボタンを押すと、お名前・ご予約日時・メニューがサロンにも届きます（ご予約の確認のためだけに使います）。</p>
       <p class="warn" id="line-warn" hidden></p>
     </div>
   </div>
@@ -481,6 +492,13 @@
   // 配布元の公式LINEに合わせて「サロンのLINEに伝える」の送り先だけを切り替える
   // 例: ?store=yodoyabashi&line=marielaure → 画面は淀屋橋のまま、送り先はMarieLaure（@498xgmzs・2026-09-04本人支給）
   var LINE_OVERRIDES = { marielaure: "@498xgmzs" };
+
+  // サロンの予約照合用に、LINEボタンを押したときの内容をサロンの表にも送る（2026-12-06 本人決定）
+  // 公開後に「リマインダー受付記録」のURL（…/exec）を入れる。空のあいだは送らない
+  var RECORD_URL = "https://script.google.com/macros/s/AKfycbwAlyiRSsyIVTcODko3EEaioYCeJGGgNGdJnbdhNwxDy1fIHV0MK-j2MOaOsI8-iotSsA/exec";
+  var PAGE_VER = "2026-12-06";
+  // お名前はこのスマホのブラウザにだけ覚えておく（次から自動で入る。2026-12-06 本人の依頼）
+  var NAME_KEY = "marielaure-reminder-name";
   var lineOverride = LINE_OVERRIDES[new URLSearchParams(location.search).get("line")] || null;
 
   // 日本の祝日 2026〜2027年（見本用に埋め込み。年が進んだら追記する）
@@ -636,6 +654,30 @@
 
   function isChangeMode() { return $("mode-change").checked; }
 
+  // お名前：ひらがな・半角カナはカタカナに直す。空白は取る
+  function customerName() {
+    return String($("in-name").value || "").normalize("NFKC")
+      .replace(/[ぁ-ゖ]/g, function (ch) { return String.fromCharCode(ch.charCodeAt(0) + 0x60); })
+      .replace(/[\s　]/g, "");
+  }
+  function isKatakanaName(s) { return /^[ァ-ヺー]{2,30}$/.test(s); }
+  function rememberName(s) { try { localStorage.setItem(NAME_KEY, s); } catch (e) {} }
+  function recallName() { try { return localStorage.getItem(NAME_KEY) || ""; } catch (e) { return ""; } }
+
+  // サロンの表に送る（お客様の画面の動きは止めない。届かなくてもLINEはそのまま開く）
+  function sendRecord(ev) {
+    if (!RECORD_URL) return;
+    var body = JSON.stringify({
+      store: selectedStore(), kind: isChangeMode() ? "change" : "new", name: customerName(),
+      date: ymdStr(ev.start), time: pad2(ev.start.getHours()) + ":" + pad2(ev.start.getMinutes()),
+      menu: selectedMenuText(), via: lineOverride ? "marielaure" : "", ver: PAGE_VER
+    });
+    try {
+      if (navigator.sendBeacon && navigator.sendBeacon(RECORD_URL, new Blob([body], { type: "text/plain" }))) return;
+    } catch (e) {}
+    try { fetch(RECORD_URL, { method: "POST", mode: "no-cors", body: body, keepalive: true }); } catch (e) {}
+  }
+
   // ===== サロンの公式LINEに送る文面 =====
   function buildLineMessage(ev) {
     var m = selectedMenuText(), lines;
@@ -647,6 +689,7 @@
       lines = ["ご予約リマインダーのページからの送信です。"];
       lines.push("次回予約日時: " + fmtStart(ev.start));
     }
+    if (customerName()) lines.push("お名前: " + customerName());
     if (m) lines.push("メニュー: " + m);
     return lines.join("\n");
   }
@@ -721,6 +764,9 @@
   // ===== 画面の更新 =====
   function refresh() {
     buildTimeOptionsIfNeeded();
+    // お名前がカタカナでないときは、その場で知らせる（入れている途中・空のときは出さない）
+    var nm = customerName();
+    $("name-warn").hidden = !nm || isKatakanaName(nm) || /^[ァ-ヺー]$/.test(nm);
     var ev = currentEvent();
     var warn = $("alarm-warn");
     warn.hidden = true;
@@ -845,7 +891,16 @@
       w.hidden = false;
       return;
     }
+    if (!isKatakanaName(customerName())) {
+      e.preventDefault();
+      w.textContent = "お名前をカタカナで入れてください。";
+      w.hidden = false;
+      $("in-name").focus();
+      return;
+    }
     w.hidden = true;
+    rememberName(customerName());
+    sendRecord(ev);
   });
 
   // ===== 初期化 =====
@@ -891,6 +946,9 @@
     ["mode-new", "mode-change"].forEach(function (id) {
       $(id).addEventListener("change", function () { $("confirm-changed").checked = false; });
     });
+    // 前に入れたお名前を入れておく
+    $("in-name").value = recallName();
+    $("in-name").addEventListener("input", refresh);
     document.querySelectorAll("input, select").forEach(function (el) {
       el.addEventListener("change", refresh);
     });
