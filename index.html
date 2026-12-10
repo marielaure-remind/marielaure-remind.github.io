@@ -496,7 +496,7 @@
   // サロンの予約照合用に、LINEボタンを押したときの内容をサロンの表にも送る（2026-12-06 本人決定）
   // 公開後に「リマインダー受付記録」のURL（…/exec）を入れる。空のあいだは送らない
   var RECORD_URL = "https://script.google.com/macros/s/AKfycbwAlyiRSsyIVTcODko3EEaioYCeJGGgNGdJnbdhNwxDy1fIHV0MK-j2MOaOsI8-iotSsA/exec";
-  var PAGE_VER = "2026-12-07";
+  var PAGE_VER = "2026-12-10";
   // お名前はこのスマホのブラウザにだけ覚えておく（次から自動で入る。2026-12-06 本人の依頼）
   var NAME_KEY = "marielaure-reminder-name";
   var lineOverride = LINE_OVERRIDES[new URLSearchParams(location.search).get("line")] || null;
@@ -666,11 +666,12 @@
 
   // サロンの表に送る（お客様の画面の動きは止めない。届かなくてもLINEはそのまま開く）
   // LINEに切り替わる瞬間だけだと、スマホによっては送る途中で止められて記録が消える（2026-12-07 梅田で発生）。
-  // そのため「予約済み」のチェックを入れた時にも先に送る。同じ中身は2回送らない
+  // チェック済みで必要項目がそろった時とページを離れる時に先に送る。同じ中身は2回送らない
   var lastRecordBody = "";
   function sendRecordIfReady() {
+    if (!$("confirm-changed").checked) return;
     var ev = currentEvent();
-    if (!ev || !$("confirm-changed").checked || !selectedMenuText() || !isKatakanaName(customerName())) return;
+    if (!ev || !selectedMenuText() || !isKatakanaName(customerName())) return;
     sendRecord(ev);
   }
   function sendRecord(ev) {
@@ -913,6 +914,34 @@
     sendRecord(ev);
   });
 
+  // ===== 開いた時・ほかのアプリから戻った時に公開版を確認する =====
+  var versionCheckNumber = 0;
+  function cancelVersionCheck() { versionCheckNumber++; }
+
+  async function checkPageVersion() {
+    var checkNumber = ++versionCheckNumber;
+    if (window.claude || document.visibilityState !== "visible" || $("confirm-changed").checked) return;
+    try {
+      var response = await fetch("./index.html", { cache: "no-store" });
+      if (!response.ok) return;
+      // テンプレート内で読むと、取得したページのスクリプトは実行されない
+      var template = document.createElement("template");
+      template.innerHTML = await response.text();
+      var source = Array.from(template.content.querySelectorAll("script:not([src])"), function (s) {
+        return s.textContent;
+      }).join("\n");
+      var versions = Array.from(source.matchAll(/^[ \t]*(?:var|let|const)\s+PAGE_VER\s*=\s*(["'])([A-Za-z0-9.-]+)\1[ \t]*;[ \t]*\r?$/gm));
+      if (versions.length !== 1 || versions[0][2] === PAGE_VER) return;
+      // 通信を待つ間に入力を始めたり、画面を離れたりした場合は次の機会に確認する
+      if (checkNumber !== versionCheckNumber || document.visibilityState !== "visible" || $("confirm-changed").checked) return;
+      var latest = versions[0][2];
+      var key = "marielaure-reminder-reloaded-version";
+      if (sessionStorage.getItem(key) === latest) return;
+      sessionStorage.setItem(key, latest);
+      location.reload();
+    } catch (e) { /* 通信や保存ができない時は今のページを使う */ }
+  }
+
   // ===== 初期化 =====
   (function init() {
     // 店舗ごとの案内URLで初期選択を変える（例: ?store=tennoji → 天王寺が選ばれた状態で開く）
@@ -952,18 +981,40 @@
         $("in-custom-date").value = $("in-date").value;
       }
     });
-    // モードを切り替えたら「予約済み／変更済み」チェックは入れ直してもらう
+    // モードを切り替えたら「予約済み／変更済み」チェックは入れ直してもらう（前からの決まり。下の送信より先に動かす）
     ["mode-new", "mode-change"].forEach(function (id) {
       $(id).addEventListener("change", function () { $("confirm-changed").checked = false; });
     });
-    // 「予約済み」のチェックを入れた時に、LINEへ切り替わる前に受付記録を送っておく
-    $("confirm-changed").addEventListener("change", function () { if (this.checked) sendRecordIfReady(); });
-    // 前に入れたお名前を入れておく
-    $("in-name").value = recallName();
-    $("in-name").addEventListener("input", refresh);
+    var nameInput = $("in-name");
+    var nameTimer;
+    function scheduleNameRecord() {
+      clearTimeout(nameTimer);
+      if ($("confirm-changed").checked) nameTimer = setTimeout(sendRecordIfReady, 800);
+    }
+    nameInput.value = recallName();
+    nameInput.addEventListener("compositionstart", function () { clearTimeout(nameTimer); });
+    nameInput.addEventListener("compositionend", scheduleNameRecord);
+    nameInput.addEventListener("input", function (e) {
+      refresh();
+      if (!e.isComposing) scheduleNameRecord();
+    });
+    nameInput.addEventListener("change", scheduleNameRecord);
     document.querySelectorAll("input, select").forEach(function (el) {
-      el.addEventListener("change", refresh);
+      el.addEventListener("change", function () {
+        refresh(); // 店舗・日付の変更で選び直された時刻を受付記録にも使う
+        if (el.matches('[name="store"], [name="mode"], #in-date, #in-time, #in-menu-hand, #in-menu-foot, #confirm-changed')) {
+          sendRecordIfReady();
+        }
+      });
+    });
+    document.addEventListener("input", cancelVersionCheck);
+    document.addEventListener("change", cancelVersionCheck);
+    window.addEventListener("pagehide", sendRecordIfReady);
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden") sendRecordIfReady();
+      if (document.visibilityState === "visible") checkPageVersion();
     });
     refresh();
+    checkPageVersion();
   })();
 </script>
