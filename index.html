@@ -496,7 +496,7 @@
   // サロンの予約照合用に、LINEボタンを押したときの内容をサロンの表にも送る（2026-12-06 本人決定）
   // 公開後に「リマインダー受付記録」のURL（…/exec）を入れる。空のあいだは送らない
   var RECORD_URL = "https://script.google.com/macros/s/AKfycbwAlyiRSsyIVTcODko3EEaioYCeJGGgNGdJnbdhNwxDy1fIHV0MK-j2MOaOsI8-iotSsA/exec";
-  var PAGE_VER = "2026-12-10";
+  var PAGE_VER = "2026-12-11";
   // お名前はこのスマホのブラウザにだけ覚えておく（次から自動で入る。2026-12-06 本人の依頼）
   var NAME_KEY = "marielaure-reminder-name";
   var lineOverride = LINE_OVERRIDES[new URLSearchParams(location.search).get("line")] || null;
@@ -667,22 +667,24 @@
   // サロンの表に送る（お客様の画面の動きは止めない。届かなくてもLINEはそのまま開く）
   // LINEに切り替わる瞬間だけだと、スマホによっては送る途中で止められて記録が消える（2026-12-07 梅田で発生）。
   // チェック済みで必要項目がそろった時とページを離れる時に先に送る。同じ中身は2回送らない
-  var lastRecordBody = "";
+  // 「サロンのLINEに伝える」を押した時は、版の後ろに「.line」を付けて送る（押した印）。
+  // 先に送った記録は、お客様がLINEを送らなかった日時も残るため、照合は押した印のある記録を信じる（2026-12-11 淀屋橋の件）
+  var sentBodies = {};
   function sendRecordIfReady() {
     if (!$("confirm-changed").checked) return;
     var ev = currentEvent();
     if (!ev || !selectedMenuText() || !isKatakanaName(customerName())) return;
     sendRecord(ev);
   }
-  function sendRecord(ev) {
+  function sendRecord(ev, tapped) {
     if (!RECORD_URL) return;
     var body = JSON.stringify({
       store: selectedStore(), kind: isChangeMode() ? "change" : "new", name: customerName(),
       date: ymdStr(ev.start), time: pad2(ev.start.getHours()) + ":" + pad2(ev.start.getMinutes()),
-      menu: selectedMenuText(), via: lineOverride ? "marielaure" : "", ver: PAGE_VER
+      menu: selectedMenuText(), via: lineOverride ? "marielaure" : "", ver: PAGE_VER + (tapped ? ".line" : "")
     });
-    if (body === lastRecordBody) return;
-    lastRecordBody = body;
+    if (sentBodies[body]) return;
+    sentBodies[body] = true;
     try {
       if (navigator.sendBeacon && navigator.sendBeacon(RECORD_URL, new Blob([body], { type: "text/plain" }))) return;
     } catch (e) {}
@@ -911,7 +913,7 @@
     }
     w.hidden = true;
     rememberName(customerName());
-    sendRecord(ev);
+    sendRecord(ev, true);
   });
 
   // ===== 開いた時・ほかのアプリから戻った時に公開版を確認する =====
