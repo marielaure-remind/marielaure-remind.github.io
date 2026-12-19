@@ -496,7 +496,7 @@
   // サロンの予約照合用に、LINEボタンを押したときの内容をサロンの表にも送る（2026-12-06 本人決定）
   // 公開後に「リマインダー受付記録」のURL（…/exec）を入れる。空のあいだは送らない
   var RECORD_URL = "https://script.google.com/macros/s/AKfycbwAlyiRSsyIVTcODko3EEaioYCeJGGgNGdJnbdhNwxDy1fIHV0MK-j2MOaOsI8-iotSsA/exec";
-  var PAGE_VER = "2026-12-19";
+  var PAGE_VER = "2026-12-19b";
   var originStore = null; // リンクの ?store= で決まる「配った元のお店」。画面でお店を変えても変わらない
   function shortName(st) { return st.name.replace("マリーロール", ""); }
   // お名前はこのスマホのブラウザにだけ覚えておく（次から自動で入る。2026-12-06 本人の依頼）
@@ -697,7 +697,8 @@
   function buildLineMessage(ev) {
     var m = selectedMenuText(), lines;
     if (isChangeMode()) {
-      lines = ["【ご予約変更のご報告】"];
+      lines = [(originStore ? "【" + shortName(originStore) + "】" : "") + "【ご予約変更のご報告】"]; // 変更の文にも元のお店と予約店舗（2026-12-19 本人の依頼）
+      lines.push("予約店舗: " + shortName(ev.store));
       lines.push("変更前: （元の日時を入れてください）");
       lines.push("変更後: " + fmtStart(ev.start));
     } else {
