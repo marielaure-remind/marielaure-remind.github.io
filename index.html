@@ -496,7 +496,9 @@
   // サロンの予約照合用に、LINEボタンを押したときの内容をサロンの表にも送る（2026-12-06 本人決定）
   // 公開後に「リマインダー受付記録」のURL（…/exec）を入れる。空のあいだは送らない
   var RECORD_URL = "https://script.google.com/macros/s/AKfycbwAlyiRSsyIVTcODko3EEaioYCeJGGgNGdJnbdhNwxDy1fIHV0MK-j2MOaOsI8-iotSsA/exec";
-  var PAGE_VER = "2026-12-11";
+  var PAGE_VER = "2026-12-19";
+  var originStore = null; // リンクの ?store= で決まる「配った元のお店」。画面でお店を変えても変わらない
+  function shortName(st) { return st.name.replace("マリーロール", ""); }
   // お名前はこのスマホのブラウザにだけ覚えておく（次から自動で入る。2026-12-06 本人の依頼）
   var NAME_KEY = "marielaure-reminder-name";
   var lineOverride = LINE_OVERRIDES[new URLSearchParams(location.search).get("line")] || null;
@@ -699,7 +701,9 @@
       lines.push("変更前: （元の日時を入れてください）");
       lines.push("変更後: " + fmtStart(ev.start));
     } else {
-      lines = ["ご予約リマインダーのページからの送信です。"];
+      // 頭＝リンクを配った元のお店、「予約店舗」＝画面で選んだお店（2026-12-19 本人の依頼）。元が分からないリンクは頭に付けない
+      lines = [(originStore ? "【" + shortName(originStore) + "】" : "") + "ご予約リマインダーのページからの送信です。"];
+      lines.push("予約店舗: " + shortName(ev.store));
       lines.push("次回予約日時: " + fmtStart(ev.start));
     }
     if (customerName()) lines.push("お名前: " + customerName());
@@ -948,7 +952,7 @@
   (function init() {
     // 店舗ごとの案内URLで初期選択を変える（例: ?store=tennoji → 天王寺が選ばれた状態で開く）
     var storeParam = new URLSearchParams(location.search).get("store");
-    if (storeParam && $("st-" + storeParam)) $("st-" + storeParam).checked = true;
+    if (storeParam && $("st-" + storeParam)) { $("st-" + storeParam).checked = true; originStore = STORES[storeParam] || null; }
 
     // 送り先の切り替え中は、ボタン下の説明とメニューの選択肢も配布先に合わせる
     if (lineOverride) {
