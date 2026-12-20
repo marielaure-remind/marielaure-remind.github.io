@@ -137,6 +137,15 @@
     pointer-events: none;
   }
 
+  .quick-row { display: flex; gap: 0.5rem; margin-top: 0.5rem; }
+  .quick-btn {
+    flex: none; padding: 0.3rem 0.95rem; min-height: 36px;
+    border: 1.5px solid var(--line); border-radius: 999px;
+    background: var(--card); color: var(--ink);
+    font-family: inherit; font-size: 0.85rem; cursor: pointer;
+  }
+  .quick-btn.is-on { border-color: var(--accent); background: var(--accent-soft); }
+  .confirm-when { display: block; font-weight: 700; }
   .chips { display: flex; flex-direction: column; gap: 0.45rem; }
   .chips input { position: absolute; opacity: 0; width: 1px; height: 1px; }
   .chips label {
@@ -349,6 +358,10 @@
     <div class="field">
       <label class="field-label" for="in-date" id="label-date">ご予約日</label>
       <input type="date" id="in-date">
+      <div class="quick-row">
+        <button type="button" class="quick-btn" data-days="21">3週間後</button>
+        <button type="button" class="quick-btn" data-days="28">4週間後</button>
+      </div>
     </div>
 
     <div class="field">
@@ -456,12 +469,12 @@
         これはリマインドの変更であり、実際の予約変更ではありません。ご予約の変更は必ずサロンの公式LINEへ直接ご連絡いただくようお願いします。
       </p>
       <div class="chips" id="confirm-shell" hidden>
-        <input type="checkbox" id="confirm-changed">
+        <input type="checkbox" id="confirm-changed" autocomplete="off">
         <label for="confirm-changed" id="confirm-label">サロンへ連絡し予約を変更済みです</label>
       </div>
       <a class="btn btn-line" id="btn-line" target="_blank" rel="noopener">サロンのLINEに伝える</a>
       <p class="btn-note" id="line-btn-note">選んだ店舗の公式LINEが開いて、日時とメニューの入った文面が自動で入ります。<br>最後に、LINEの送信ボタンだけ押してください。</p>
-      <p class="btn-note">このボタンを押すと、お名前・ご予約日時・メニューがサロンにも届きます（ご予約の確認のためだけに使います）。</p>
+      <p class="btn-note">上のチェックを入れた時と、このボタンを押した時に、お名前・ご予約日時・メニューがサロンにも届きます（ご予約の確認のためだけに使います）。</p>
       <p class="warn" id="line-warn" hidden></p>
     </div>
   </div>
@@ -496,7 +509,7 @@
   // サロンの予約照合用に、LINEボタンを押したときの内容をサロンの表にも送る（2026-12-06 本人決定）
   // 公開後に「リマインダー受付記録」のURL（…/exec）を入れる。空のあいだは送らない
   var RECORD_URL = "https://script.google.com/macros/s/AKfycbwAlyiRSsyIVTcODko3EEaioYCeJGGgNGdJnbdhNwxDy1fIHV0MK-j2MOaOsI8-iotSsA/exec";
-  var PAGE_VER = "2026-12-19b";
+  var PAGE_VER = "2026-12-20";
   var originStore = null; // リンクの ?store= で決まる「配った元のお店」。画面でお店を変えても変わらない
   function shortName(st) { return st.name.replace("マリーロール", ""); }
   // お名前はこのスマホのブラウザにだけ覚えておく（次から自動で入る。2026-12-06 本人の依頼）
@@ -558,6 +571,10 @@
     var keep = sel.value;
     var warn = $("time-warn");
     sel.innerHTML = "";
+    // 時間は最初から入れない（いちばん早い時間が勝手に入って、気づかず送られるのを防ぐ。2026-12-20）
+    var ph = document.createElement("option");
+    ph.value = ""; ph.textContent = "時間を選んでください";
+    sel.appendChild(ph);
     warn.hidden = true;
     if (!dateVal) return;
 
@@ -584,7 +601,7 @@
       o.value = v; o.textContent = v;
       sel.appendChild(o);
     });
-    if (options.indexOf(keep) >= 0) sel.value = keep;
+    sel.value = options.indexOf(keep) >= 0 ? keep : ""; // 前に選んだ時間がその日にもあれば残す。なければ選び直してもらう
   }
 
   // ===== 予定と通知の日時を組み立てる =====
@@ -655,6 +672,7 @@
   }
 
   function isChangeMode() { return $("mode-change").checked; }
+  function daysLater(n) { var d = new Date(); d.setDate(d.getDate() + n); return ymdStr(d); }
 
   // お名前：ひらがな・半角カナはカタカナに直す。空白は取る
   function customerName() {
@@ -668,22 +686,44 @@
 
   // サロンの表に送る（お客様の画面の動きは止めない。届かなくてもLINEはそのまま開く）
   // LINEに切り替わる瞬間だけだと、スマホによっては送る途中で止められて記録が消える（2026-12-07 梅田で発生）。
-  // チェック済みで必要項目がそろった時とページを離れる時に先に送る。同じ中身は2回送らない
-  // 「サロンのLINEに伝える」を押した時は、版の後ろに「.line」を付けて送る（押した印）。
-  // 先に送った記録は、お客様がLINEを送らなかった日時も残るため、照合は押した印のある記録を信じる（2026-12-11 淀屋橋の件）
+  // そのため、お客様が「予約済み／変更済み」のチェックを自分で入れた時に先に送り、LINEのボタンを押した時にもう一度送る。
+  // 2026-12-20：送るのは、この表示の中でお客様が自分でチェックを入れて確かめた内容だけ（confirmedRid がある間だけ）。
+  //   前は「チェックが入っていれば、内容を変えた時・ページを離れる時にも送る」作りで、あとでページが開き直された時に
+  //   ブラウザが戻したチェックと、最初の日時（3週間後のいちばん早い時間）で、送っていない予約が記録されていた。
+  //   内容を変えたらチェックを外して確かめ直してもらう。ページを離れる時には送らない。
+  // 1つの確認＝1つの受付番号（rid）。先に送った記録と、押した時の記録（版の後ろに .line）は同じ番号で届き、表では同じ1行になる
   var sentBodies = {};
-  function sendRecordIfReady() {
-    if (!$("confirm-changed").checked) return;
-    var ev = currentEvent();
-    if (!ev || !selectedMenuText() || !isKatakanaName(customerName())) return;
-    sendRecord(ev);
+  var confirmedRid = "";
+  var confirmPhrase = "";
+  function newRid() {
+    var chars = "abcdefghijklmnopqrstuvwxyz0123456789", out = "", i;
+    try {
+      var buf = new Uint8Array(12);
+      crypto.getRandomValues(buf);
+      for (i = 0; i < 12; i++) out += chars[buf[i] % 36];
+    } catch (e) {
+      out = "";
+      for (i = 0; i < 12; i++) out += chars[Math.floor(Math.random() * 36)];
+    }
+    return out;
+  }
+  // チェックを入れる前に足りないもの（なければ空）
+  function missingForConfirm() {
+    if (!currentEvent()) return $("in-date").value ? "開始時間を選んでください。" : "ご予約日と開始時間を選んでください。";
+    if (!selectedMenuText()) return "メニューを選んでください。";
+    if (!isKatakanaName(customerName())) return "お名前をカタカナで入れてください。";
+    return "";
+  }
+  function clearConfirm() {
+    confirmedRid = "";
+    $("confirm-changed").checked = false;
   }
   function sendRecord(ev, tapped) {
-    if (!RECORD_URL) return;
+    if (!RECORD_URL || !confirmedRid || !ev) return;
     var body = JSON.stringify({
       store: selectedStore(), kind: isChangeMode() ? "change" : "new", name: customerName(),
       date: ymdStr(ev.start), time: pad2(ev.start.getHours()) + ":" + pad2(ev.start.getMinutes()),
-      menu: selectedMenuText(), via: lineOverride ? "marielaure" : "", ver: PAGE_VER + (tapped ? ".line" : "")
+      menu: selectedMenuText(), via: lineOverride ? "marielaure" : "", ver: PAGE_VER + (tapped ? ".line" : ""), rid: confirmedRid
     });
     if (sentBodies[body]) return;
     sentBodies[body] = true;
@@ -691,6 +731,27 @@
       if (navigator.sendBeacon && navigator.sendBeacon(RECORD_URL, new Blob([body], { type: "text/plain" }))) return;
     } catch (e) {}
     try { fetch(RECORD_URL, { method: "POST", mode: "no-cors", body: body, keepalive: true }); } catch (e) {}
+  }
+  // お客様がチェックを入れた・外した時
+  function onConfirmChange() {
+    var box = $("confirm-changed"), w = $("line-warn");
+    confirmedRid = "";
+    if (!box.checked) { refresh(); return; }
+    var miss = missingForConfirm();
+    if (miss) {
+      box.checked = false;
+      refresh();
+      w.textContent = miss;
+      w.hidden = false;
+      return;
+    }
+    confirmedRid = newRid();
+    sendRecord(currentEvent(), false);
+    refresh();
+  }
+  // ブラウザがあとから戻したチェック（この表示の中でお客様が入れたものではない）は外す
+  function dropRestoredConfirm() {
+    if (!confirmedRid && $("confirm-changed").checked) { $("confirm-changed").checked = false; refresh(); }
   }
 
   // ===== サロンの公式LINEに送る文面 =====
@@ -802,7 +863,22 @@
     $("change-alert-line").hidden = false;
     $("change-note").hidden = !change;
     $("confirm-shell").hidden = false;
-    $("confirm-label").textContent = change ? "サロンへ連絡し予約を変更済みです" : "サロンで直接予約済みです";
+    // チェック欄に、選んだ日時とお店を見せる（まちがいに気づきやすいように。2026-12-20）
+    confirmPhrase = change ? "サロンへ連絡し予約を変更済みです" : "サロンで直接予約済みです";
+    var lab = $("confirm-label"), labWrap = document.createElement("span");
+    lab.textContent = "";
+    if (ev) {
+      var labWhen = document.createElement("span");
+      labWhen.className = "confirm-when";
+      labWhen.textContent = fmtStart(ev.start) + " " + shortName(ev.store);
+      labWrap.appendChild(labWhen);
+    }
+    labWrap.appendChild(document.createTextNode(confirmPhrase));
+    lab.appendChild(labWrap);
+    // 「3週間後」「4週間後」のボタン：今の日にちと同じ方に色を付ける
+    document.querySelectorAll(".quick-btn").forEach(function (b) {
+      b.classList.toggle("is-on", $("in-date").value === daysLater(+b.getAttribute("data-days")));
+    });
     $("btn-line").textContent = change ? "サロンの公式LINEに予約の変更を報告" : "サロンの公式LINEに予約日時を送信";
     // 「予約済み／変更済み」チェックが入るまでボタンを押せなくする
     var needConfirm = !$("confirm-changed").checked;
@@ -897,9 +973,10 @@
   $("btn-line").addEventListener("click", function (e) {
     var ev = currentEvent(), w = $("line-warn");
     if (!ev) { e.preventDefault(); return; }
-    if (!$("confirm-changed").checked) {
+    dropRestoredConfirm();
+    if (!$("confirm-changed").checked || !confirmedRid) {
       e.preventDefault();
-      w.textContent = "「" + $("confirm-label").textContent + "」にチェックを入れると押せるようになります。";
+      w.textContent = "「" + confirmPhrase + "」にチェックを入れると押せるようになります。";
       w.hidden = false;
       return;
     }
@@ -988,37 +1065,33 @@
         $("in-custom-date").value = $("in-date").value;
       }
     });
-    // モードを切り替えたら「予約済み／変更済み」チェックは入れ直してもらう（前からの決まり。下の送信より先に動かす）
-    ["mode-new", "mode-change"].forEach(function (id) {
-      $(id).addEventListener("change", function () { $("confirm-changed").checked = false; });
-    });
+    // 予約の中身（新規／変更・お店・日時・メニュー・お名前）を変えたら、確認のチェックを外して、もう一度確かめてもらう
+    var CONTENT_SEL = '[name="store"], [name="mode"], #in-date, #in-time, #in-menu-hand, #in-menu-foot, #in-name';
     var nameInput = $("in-name");
-    var nameTimer;
-    function scheduleNameRecord() {
-      clearTimeout(nameTimer);
-      if ($("confirm-changed").checked) nameTimer = setTimeout(sendRecordIfReady, 800);
-    }
     nameInput.value = recallName();
-    nameInput.addEventListener("compositionstart", function () { clearTimeout(nameTimer); });
-    nameInput.addEventListener("compositionend", scheduleNameRecord);
-    nameInput.addEventListener("input", function (e) {
-      refresh();
-      if (!e.isComposing) scheduleNameRecord();
-    });
-    nameInput.addEventListener("change", scheduleNameRecord);
+    nameInput.addEventListener("input", function () { clearConfirm(); refresh(); });
     document.querySelectorAll("input, select").forEach(function (el) {
       el.addEventListener("change", function () {
-        refresh(); // 店舗・日付の変更で選び直された時刻を受付記録にも使う
-        if (el.matches('[name="store"], [name="mode"], #in-date, #in-time, #in-menu-hand, #in-menu-foot, #confirm-changed')) {
-          sendRecordIfReady();
-        }
+        if (el.matches(CONTENT_SEL)) clearConfirm();
+        refresh(); // 店舗・日付の変更で、時間の選択肢を作り直す
+        if (el.id === "confirm-changed") onConfirmChange();
       });
     });
+    document.querySelectorAll(".quick-btn").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var v = daysLater(+b.getAttribute("data-days"));
+        if ($("in-date").value === v) return;
+        $("in-date").value = v;
+        $("in-date").dispatchEvent(new Event("change"));
+      });
+    });
+    // ページを開いた時・開き直された時は、確認のチェックを必ず外す
+    clearConfirm();
+    window.addEventListener("pageshow", dropRestoredConfirm);
+    window.addEventListener("load", function () { setTimeout(dropRestoredConfirm, 0); });
     document.addEventListener("input", cancelVersionCheck);
     document.addEventListener("change", cancelVersionCheck);
-    window.addEventListener("pagehide", sendRecordIfReady);
     document.addEventListener("visibilitychange", function () {
-      if (document.visibilityState === "hidden") sendRecordIfReady();
       if (document.visibilityState === "visible") checkPageVersion();
     });
     refresh();
